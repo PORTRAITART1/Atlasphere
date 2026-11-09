@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 2,
+  "revision": 0,
+  "title": "落枝拦停：新离线分镜设计示例（未生成）",
+  "nodes": {
+    "unit-obstacle": {
+      "kind": "video",
+      "title": "完整连续落枝拦停",
+      "prompt": "低机位侧面近景，红纸船从左向右随水漂流；船头接触树枝后形成支点，船身在水流作用下偏转并被卡住。水继续流过。全程连续，无硬切。",
+      "notes": "默认一个 Shot 一次模型请求。模型/模式/输入限制需执行前核实；当前仅规划，无调用。"
+    }
+  },
+  "runs": {},
+  "story": {
+    "synopsis": "局部故事：自由漂流的红纸船被落枝拦停。",
+    "targetDuration": 5
+  },
+  "script": {
+    "id": "script-branch",
+    "version": "v1",
+    "paragraphs": [
+      {
+        "id": "p-obstacle",
+        "text": "红纸船随水漂流，船头撞上落枝，船身偏转卡住。"
+      }
+    ]
+  },
+  "storyboards": [
+    {
+      "id": "b-approach",
+      "paragraphIds": [
+        "p-obstacle"
+      ],
+      "freedom": "构图细节可调整，保留接触位置、屏幕方向与关键状态",
+      "description": "红纸船与树枝；低侧机位，船在左，树枝在右前方；红船船头尚未接触树枝。"
+    },
+    {
+      "id": "b-contact",
+      "paragraphIds": [
+        "p-obstacle"
+      ],
+      "freedom": "构图细节可调整，保留接触位置、屏幕方向与关键状态",
+      "description": "红纸船与树枝；同机位，船头与枝接触点清楚；船头抵住树枝，船身尚未完全偏转。"
+    },
+    {
+      "id": "b-stuck",
+      "paragraphIds": [
+        "p-obstacle"
+      ],
+      "freedom": "构图细节可调整，保留接触位置、屏幕方向与关键状态",
+      "description": "红纸船与树枝；同机位，船身横在枝旁；船身偏转后卡住，旁边仍有水流。"
+    }
+  ],
+  "shots": [
+    {
+      "id": "s-obstacle",
+      "title": "落枝拦停",
+      "storyboardIds": [
+        "b-approach",
+        "b-contact",
+        "b-stuck"
+      ],
+      "duration": 5,
+      "acceptance": [
+        "接近、接触、偏转顺序成立",
+        "船头与枝实际接触",
+        "无硬切或位置跳变"
+      ],
+      "nodeIds": [
+        "unit-obstacle"
+      ],
+      "description": "红纸船从自由漂流转为受阻：低机位侧面近景保持固定构图，水流从左向右推船前行；船头先触枝形成支点，船身再随水流偏转，最终卡住，水继续从旁流过。全程连续无切镜，水流声，无对白。"
+    }
+  ]
+}
