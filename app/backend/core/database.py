@@ -15,9 +15,12 @@ logger = logging.getLogger(__name__)
 load_dotenv()
 
 DATABASE_URL = os.getenv("DATABASE_URL")
-
 if not DATABASE_URL:
-    raise ValueError("DATABASE_URL environment variable is not set.")
+    # Fallback SQLite pour le déploiement Render (validation Pi)
+    DATABASE_URL = "sqlite+aiosqlite:///./atlasphere_render.db"
+    print("⚠️ DATABASE_URL non défini, utilisation de SQLite local pour Render.")
+
+# Le fallback SQLite ci-dessus remplace cette vérification stricte.
 
 # Remplacer les URLs PostgreSQL synchrones par le driver asyncpg
 if DATABASE_URL.startswith("postgres://"):
@@ -33,6 +36,7 @@ MODEL_MODULES = (
     "app.backend.models.quest_progress",
     "app.backend.models.quests",
     "app.backend.models.pi_profiles",
+    "app.backend.models.pi_payments",
     "app.backend.models.votes",
     "app.backend.models.contributions",
     "app.backend.models.notifications",
@@ -71,14 +75,45 @@ class DatabaseManager:
             importlib.import_module(module_name)
 
     async def create_tables(self):
-        """Create database tables if they do not already exist."""
+        """Create database tables and indexes safely for SQLite.
+
+        SQLite has a known issue: ``create_all`` creates the table *and* its
+        indexes, so creating them again raises "already exists". We therefore
+        create tables *without* indexes first, then create each index
+        individually with ``checkfirst=True``.
+        """
         if not self.engine:
             await self.init_db()
 
         self.import_models()
 
         async with self.engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
+            # 1. Create tables WITHOUT their indexes (SQLite will not
+            #    auto-create them because we detach them first).
+            for table in Base.metadata.tables.values():
+                indexes = list(table.indexes)
+                for idx in indexes:
+                    table.indexes.discard(idx)
+                try:
+                    await conn.run_sync(
+                        lambda sync_conn, tbl=table: tbl.create(sync_conn, checkfirst=True)
+                    )
+                finally:
+                    for idx in indexes:
+                        table.indexes.add(idx)
+
+            # 2. Now create each index individually with checkfirst.
+            for table in Base.metadata.tables.values():
+                for index in table.indexes:
+                    try:
+                        await conn.run_sync(
+                            lambda sync_conn, idx=index: idx.create(
+                                sync_conn, checkfirst=True
+                            )
+                        )
+                    except Exception as exc:
+                        if "already exists" not in str(exc).lower():
+                            raise
 
         logger.info("Database tables created or already exist")
 

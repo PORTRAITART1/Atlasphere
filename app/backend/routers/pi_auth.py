@@ -314,3 +314,59 @@ async def exchange_pi_token(
         "pi_uid": pi_uid,
         "username": username,
     }
+
+
+class DebugUidRequest(BaseModel):
+    access_token: str
+
+@router.post("/debug-uid")
+async def debug_uid(data: DebugUidRequest):
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            response = await client.get(
+                f"{PI_API_BASE}/v2/me",
+                headers={"Authorization": f"Bearer {data.access_token}"}
+            )
+        if response.status_code != 200:
+            raise HTTPException(status_code=401, detail="Invalid token")
+        pi_data = response.json()
+        return {"pi_uid": pi_data.get("uid"), "username": pi_data.get("username")}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/stats/{pi_uid}")
+async def get_user_stats(pi_uid: str, db: AsyncSession = Depends(get_db)):
+    """Calcule les vraies stats d'un utilisateur depuis la DB."""
+    from sqlalchemy import select, func, or_
+    from app.backend.models.projects import Projects
+    from app.backend.models.votes import Votes
+    from app.backend.models.contributions import Contributions
+
+    # Récupérer le username depuis la DB
+    profile_stmt = select(Pi_profiles).where(Pi_profiles.pi_uid == pi_uid)
+    profile = (await db.execute(profile_stmt)).scalars().first()
+    username = profile.username if profile else pi_uid
+
+    # Chercher les projets par user_id == pi_uid OU user_id == username
+    projects_count = (await db.execute(
+        select(func.count()).select_from(Projects).where(
+            or_(Projects.user_id == pi_uid, Projects.user_id == username)
+        )
+    )).scalar() or 0
+
+    votes_count = (await db.execute(
+        select(func.count()).select_from(Votes).where(Votes.pi_uid == pi_uid)
+    )).scalar() or 0
+
+    contributions_count = (await db.execute(
+        select(func.count()).select_from(Contributions).where(Contributions.pi_uid == pi_uid)
+    )).scalar() or 0
+
+    return {
+        "pi_uid": pi_uid,
+        "username": username,
+        "proposals": projects_count,
+        "votes": votes_count,
+        "contributions": contributions_count,
+    }

@@ -26,17 +26,17 @@ ENV ENVIRONMENT=dev
 RUN pip install --no-cache-dir -r app/backend/requirements.txt || \
     pip install --no-cache-dir -r requirements.txt
 
-# Install Node.js for frontend build
-RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && \
-    apt-get install -y nodejs
-
-# Build frontend
+# Build frontend (React) - REQUIRED for assets to be served
+RUN apt-get update && apt-get install -y nodejs npm && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/app/frontend
 RUN npm install && npm run build
+RUN cp -r dist/* /app/app/backend/static/
+WORKDIR /app
+
 
 # Expose ports
 EXPOSE 8000 3000
 
 # Start backend
 WORKDIR /app/app/backend
-CMD ["python3", "-m", "uvicorn", "app.backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD rm -f ./atlasphere_render.db && python3 -m uvicorn app.backend.main:app --host 0.0.0.0 --port $PORT

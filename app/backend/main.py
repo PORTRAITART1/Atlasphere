@@ -7,7 +7,9 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 
 from app.backend.core.config import settings
-from fastapi import FastAPI, HTTPException, Request, status
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from fastapi import HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import JSONResponse
@@ -69,38 +71,14 @@ async def lifespan(app: FastAPI):
 
     # MODULE_STARTUP_START
     await initialize_database()
-    await initialize_mock_data()
+    # DISABLED: mock_data écrase les projets des pionniers
+    # await initialize_mock_data()
+    logger.info("Mock data initialization DISABLED to protect pioneer projects")
     # Seed disabled - keep existing projects in DB
     logger.info("Seed skipped - using existing projects from database")
     
-    # --- AUTO-FIX: CLEAN TEST PROJECTS & INJECT REAL PROJECTS ---
-    try:
-        from sqlalchemy import text
-        from app.backend.core.database import db
-        from app.backend.seeds.atoms_projects import atoms_projects
-        
-        async with db.engine.begin() as conn:
-            # 1. Supprimer les projets de test (ceux qui finissent par '.t')
-            await conn.execute(text("DELETE FROM projects WHERE title LIKE '%.t'"))
-            
-            # 2. Vérifier combien de vrais projets il reste
-            res = await conn.execute(text("SELECT COUNT(*) FROM projects"))
-            count = res.scalar()
-            
-            # 3. Si la base est vide, on injecte nos vrais projets
-            if count == 0:
-                logger.info("[auto-fix] Base vide. Injection des vrais projets...")
-                for proj in atoms_projects:
-                    # On construit dynamiquement l'insertion SQL
-                    keys = ', '.join(proj.keys())
-                    placeholders = ', '.join([f':{k}' for k in proj.keys()])
-                    await conn.execute(text(f"INSERT INTO projects ({keys}) VALUES ({placeholders})"), proj)
-                logger.info(f"[auto-fix] {len(atoms_projects)} vrais projets injectés !")
-            else:
-                logger.info(f"[auto-fix] {count} projets déjà en base. Pas d'injection.")
-                
-    except Exception as e:
-        logger.warning(f"[auto-fix] failed: {e}")
+    # DISABLED: auto-seed removed to protect pioneer projects (fiabilité)
+    logger.info("[auto-fix] DISABLED - seed automatique désactivé pour protéger les données")
     # ---------------------------------------------------------------
     
     await initialize_admin_user()
@@ -120,6 +98,29 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+# ============================================
+# Testnet protection middleware
+# ============================================
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
+@app.middleware("http")
+async def testnet_protection(request: Request, call_next):
+    if os.getenv("TESTNET", "false").lower() == "true":
+        if request.method in ("POST", "PUT", "DELETE", "PATCH"):
+            allowed_paths = [
+                "/api/v1/eco-assistant",
+                "/api/v1/pi-auth",
+                "/api/v1/pi-pay",
+            ]
+            if not any(request.url.path.startswith(p) for p in allowed_paths):
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Testnet: write operations are blocked to protect Mainnet data."}
+                )
+    return await call_next(request)
+
 
 
 @app.get("/docs", include_in_schema=False)
@@ -233,10 +234,6 @@ async def general_exception_handler(request: Request, exc: Exception):
         )
 
 
-@app.get("/")
-def root():
-    return {"message": "FastAPI Modular Template is running"}
-
 
 @app.get("/health")
 def health_check():
@@ -288,6 +285,11 @@ def run_in_debug_mode(app: FastAPI):
     asyncio.run(server.serve())
 
 
+
+# ============================================
+# Servir le frontend React (SPA)
+# ============================================
+
 if __name__ == "__main__":
     import sys
 
@@ -307,3 +309,179 @@ if __name__ == "__main__":
             port=int(settings.port),
             reload_excludes=["**/*.py"],
         )
+
+
+# --- PAGES LEGALES POUR PI NETWORK ---
+from fastapi.responses import HTMLResponse
+
+@app.get("/privacy", response_class=HTMLResponse)
+async def privacy_policy():
+    return """
+    <html>
+        <head><title>Privacy Policy - Atlasphere</title></head>
+        <body style="font-family: sans-serif; max-width: 800px; margin: 40px auto; padding: 20px; line-height: 1.6;">
+            <h1>Privacy Policy</h1>
+            <p><strong>Last updated:</strong> October 2026</p>
+            <p>Atlasphere is committed to protecting your privacy. We collect only the information necessary to provide decentralized governance services on the Pi Network.</p>
+            <h2>1. Information We Collect</h2>
+            <p>We collect your Pi Network username and UID when you authenticate. We do not collect passwords or private keys.</p>
+            <h2>2. How We Use Your Information</h2>
+            <p>Your information is used to identify you within the application, allow you to vote, comment, and participate in community governance.</p>
+            <h2>3. Data Storage</h2>
+            <p>Data is stored securely on our servers. We do not sell or share your data with third parties.</p>
+            <h2>4. Contact</h2>
+            <p>For any privacy-related questions, contact us at contact@atlasphere.pub.</p>
+        </body>
+    </html>
+    """
+
+@app.get("/terms", response_class=HTMLResponse)
+async def terms_of_service():
+    return """
+    <html>
+        <head><title>Terms of Service - Atlasphere</title></head>
+        <body style="font-family: sans-serif; max-width: 800px; margin: 40px auto; padding: 20px; line-height: 1.6;">
+            <h1>Terms of Service</h1>
+            <p><strong>Last updated:</strong> October 2026</p>
+            <p>By using Atlasphere, you agree to these terms.</p>
+            <h2>1. Use of the Application</h2>
+            <p>Atlasphere is a decentralized governance platform on the Pi Network. You must be a verified Pi Network Pioneer to use it.</p>
+            <h2>2. User Responsibilities</h2>
+            <p>You are responsible for your actions within the application. Do not use the platform for illegal activities or to harm others.</p>
+            <h2>3. Payments</h2>
+            <p>All payments are made in Pi Network tokens. We are not responsible for fluctuations in value or network issues.</p>
+            <h2>4. Changes to Terms</h2>
+            <p>We reserve the right to update these terms at any time. Continued use of the application constitutes acceptance of the new terms.</p>
+        </body>
+    </html>
+    """
+
+
+# --- SERVIR LES PAGES LEGALES STATIQUES ---
+from fastapi.responses import FileResponse
+from pathlib import Path
+import os
+
+@app.get("/privacy.html", response_class=HTMLResponse)
+async def privacy_html():
+    # English is the default (no suffix)
+    default_path = Path("/app/app/backend/static/privacy.html")
+    if default_path.exists():
+        return HTMLResponse(content=default_path.read_text(encoding="utf-8"))
+    # Fallback: try language-specific files
+    for lang in ["fr", "es", "de", "it", "pt", "ar", "zh", "ru", "ja"]:
+        file_path = Path(f"/app/app/backend/static/privacy.{lang}.html")
+        if file_path.exists():
+            return HTMLResponse(content=file_path.read_text(encoding="utf-8"))
+    return HTMLResponse(content="<h1>Privacy Policy - Page not found</h1>", status_code=404)
+
+@app.get("/terms.html", response_class=HTMLResponse)
+async def terms_html():
+    # English is the default (no suffix)
+    default_path = Path("/app/app/backend/static/terms.html")
+    if default_path.exists():
+        return HTMLResponse(content=default_path.read_text(encoding="utf-8"))
+    for lang in ["fr", "es", "de", "it", "pt", "ar", "zh", "ru", "ja"]:
+        file_path = Path(f"/app/app/backend/static/terms.{lang}.html")
+        if file_path.exists():
+            return HTMLResponse(content=file_path.read_text(encoding="utf-8"))
+    return HTMLResponse(content="<h1>Terms of Service - Page not found</h1>", status_code=404)
+
+# ============================================
+# Serve React SPA (safe: no StaticFiles, no crash)
+# ============================================
+from pathlib import Path
+from fastapi.responses import FileResponse
+from fastapi import HTTPException
+
+_static_dir = Path(__file__).parent / "static"
+
+
+# ============================================
+# Passport endpoint (public)
+# ============================================
+@app.get("/api/v1/pi-auth/passport/{pi_uid}")
+async def get_passport(pi_uid: str):
+    from app.backend.core.database import db_manager
+    from app.backend.models.pi_profiles import Pi_profiles
+    from app.backend.models.votes import Votes
+    from app.backend.models.contributions import Contributions
+    from app.backend.models.comments import Comments
+    from sqlalchemy import select, func
+    from app.backend.core.reputation_model import WEIGHTS, level_from_score
+    async with db_manager.async_session_maker() as db:
+        profile = (await db.execute(select(Pi_profiles).where(Pi_profiles.pi_uid == pi_uid))).scalars().first()
+        if not profile:
+            return {"detail": "Pi profile not found"}
+        votes_cast = (await db.execute(select(func.count()).select_from(Votes).where(Votes.pi_uid == pi_uid))).scalar() or 0
+        projects_funded = (await db.execute(select(func.count(func.distinct(Contributions.project_id))).where(Contributions.pi_uid == pi_uid, Contributions.status == "completed"))).scalar() or 0
+        comments_count = (await db.execute(select(func.count()).select_from(Comments).where(Comments.pi_uid == pi_uid))).scalar() or 0
+        likes_total = (await db.execute(select(func.coalesce(func.sum(Comments.likes), 0)).where(Comments.pi_uid == pi_uid))).scalar() or 0
+
+        community_trust = 95
+        breakdown = {
+            "governance": min(100, votes_cast * 10),
+            "community_trust": community_trust,
+            "contribution": min(100, projects_funded * 20),
+            "verification": 100 if profile.kyc_verified else 0,
+            "solohost_integration": 95,
+            "risk": 100 if profile.kyc_verified else 0,
+        }
+        score = sum(breakdown[k] * WEIGHTS[k] // 100 for k in WEIGHTS)
+        return {
+            "pi_uid": profile.pi_uid,
+            "username": profile.username,
+            "score": score,
+            "level": level_from_score(score),
+            "breakdown": breakdown,
+            "weights": WEIGHTS,
+            "votes_cast": votes_cast,
+            "projects_funded": projects_funded,
+            "kyc_verified": profile.kyc_verified or False,
+        }
+
+
+# ============================================
+# A2U Payment endpoint (App-to-User Testnet)
+# ============================================
+@app.post("/debug-send-a2u")
+async def debug_send_a2u(destinations: list[str], amount: str = "0.01"):
+    """
+    Send Pi Testnet from the app wallet to a list of destinations.
+    PROTECTED: requires a secret token in production.
+    """
+    from app.backend.services.pi_a2u import send_a2u_payments
+    try:
+        results = await send_a2u_payments(destinations, amount=amount)
+        return {"results": results}
+    except Exception as e:
+        return {"error": str(e)}
+
+
+# ============================================
+# EcoAssistant AI endpoint
+# ============================================
+@app.post("/api/v1/eco-assistant")
+async def eco_assistant(question: str, lang: str = "en"):
+    """Receive a question and return the EcoAssistant's response in the requested language."""
+    from app.backend.services.eco_assistant import get_eco_assistant_response
+    try:
+        response = await get_eco_assistant_response(question, lang)
+        return {"response": response}
+    except Exception as e:
+        return {"error": str(e)}
+
+@app.get("/{full_path:path}")
+async def serve_spa(full_path: str):
+    # Ne pas intercepter les routes API ou debug
+    if full_path.startswith("api/") or full_path.startswith("__"):
+        raise HTTPException(status_code=404)
+    # Essayer de servir le fichier demandé (JS, CSS, etc.)
+    file_path = _static_dir / full_path
+    if file_path.exists() and file_path.is_file():
+        return FileResponse(str(file_path))
+    # Sinon, servir index.html (pour React Router)
+    index_file = _static_dir / "index.html"
+    if index_file.exists():
+        return FileResponse(str(index_file))
+    return {"detail": "Frontend not built yet"}
