@@ -13,7 +13,8 @@ Typical cases: captions, transcript generation, subtitle source text, meeting no
 
 ## Command
 
-Use `AudioTranscriber.transcribe_audios`.
+Select the registered `Terminal.run` command through structured tool calling to run `scripts/transcribe.py` from this Skill directory. Use the absolute script path derived from this `SKILL.md`, keep the current working directory, and pass the request as stdin JSON. A small request can run in the foreground; for a large file or batch set `run_in_background` to `true` and later read the returned tab with `Terminal.read_tab`.
+Do not use shell pipes, output redirection, text parsing with `grep`, `cut`, `jq`, or similar tools, or `|| true` to mask failures.
 
 ## Inputs
 
@@ -36,22 +37,24 @@ Each result item may include:
 
 - Local audio must use an absolute path.
 - Read transcript content from `text`.
-- This tool does not write transcript files to disk for you.
+- This script does not write transcript files to disk for you.
 - If you need subtitles or captions in project files, write them yourself after reading the returned text.
 
-## XML Example
+## Native Terminal tool-call example
 
-```xml
-<AudioTranscriber.transcribe_audios>
-<audios>
-[
+Select `Terminal.run` through structured tool calling and pass the following shell text as its `cmd` argument. Do not emit this example as assistant text.
+
+```bash
+python "/absolute/path/to/.atoms/skills/audio-transcription/scripts/transcribe.py" <<'JSON'
+{
+  "audios": [
   {
     "audio": "/absolute/path/to/media/founder-interview.mp3"
   },
   {
     "audio": "https://example.com/media/demo.wav"
   }
-]
-</audios>
-</AudioTranscriber.transcribe_audios>
+  ]
+}
+JSON
 ```
