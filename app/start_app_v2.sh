@@ -204,35 +204,79 @@ find_available_port() {
 
 # Wait for backend health endpoint to be ready
 wait_for_backend_health() {
-    local max_attempts=60
-    local attempt=1
-    local health_url="http://$LOCAL_IP:$BACKEND_PORT/health"
-    
-    log_info "Waiting for backend health endpoint to be ready..."
-    log_info "Checking: $health_url"
-    
-    while [ $attempt -le $max_attempts ]; do
-        if [ -n "$USERNAME" ]; then
-            if curl -f -s "$health_url" -H "username: $USERNAME" >/dev/null 2>&1; then
+    if [ "${MGX_21503_TEMPLATE_PREVIEW_LIFECYCLE_ENABLED:-true}" = false ]; then
+        # Roll back to the backend-only probe and its old attempt budget.
+        # Per-request time limits remain to avoid an uninterruptible curl.
+        local attempt
+        local headers=()
+        [ -z "$USERNAME" ] || headers=(-H "username: $USERNAME")
+        for attempt in {1..60}; do
+            if curl --connect-timeout 2 --max-time 5 -f -s \
+                "http://$LOCAL_IP:$BACKEND_PORT/health" "${headers[@]}" >/dev/null 2>&1; then
                 log_success "Backend health endpoint is ready"
                 return 0
             fi
-        else
-            if curl -f -s "$health_url" >/dev/null 2>&1; then
-                log_success "Backend health endpoint is ready"
-                return 0
+            sleep 1
+        done
+        log_warning "Backend health endpoint did not become ready after 60 attempts"
+        return 1
+    fi
+    # Probe local services, bypassing proxy/HTTPS middleware for external hosts.
+    # Both the request time and the entire readiness phase are bounded.
+    local health_timeout=${MGX_PREVIEW_READINESS_TIMEOUT_SECONDS:-60}
+    if [[ ! "$health_timeout" =~ ^[1-9][0-9]{0,4}$ ]] || [ "$health_timeout" -gt 86400 ]; then
+        log_warning "Invalid preview readiness timeout; using 60 seconds"
+        health_timeout=60
+    fi
+    local deadline=$((SECONDS + health_timeout))
+    local remaining
+    local request_timeout
+    local pid
+    local backend_ready
+    local frontend_ready
+    local headers=()
+    [ -z "$USERNAME" ] || headers=(-H "username: $USERNAME")
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        for pid in "${BACKEND_RELOADER_PID:-}" "${FRONTEND_PID:-}"; do
+            if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+                log_error "Service exited before preview readiness (PID: $pid)"
+                return 1
+            fi
+        done
+        remaining=$((deadline - SECONDS))
+        request_timeout=$remaining
+        [ "$request_timeout" -le 5 ] || request_timeout=5
+        backend_ready=false
+        if curl --noproxy '*' --connect-timeout 2 --max-time "$request_timeout" -f -s \
+            "http://127.0.0.1:$BACKEND_PORT/health" "${headers[@]}" >/dev/null 2>&1; then
+            backend_ready=true
+        fi
+        frontend_ready=true
+        if [ -n "${FRONTEND_PID:-}" ]; then
+            frontend_ready=false
+            remaining=$((deadline - SECONDS))
+            [ "$remaining" -gt 0 ] || break
+            request_timeout=$remaining
+            [ "$request_timeout" -le 5 ] || request_timeout=5
+            if curl --noproxy '*' --connect-timeout 2 --max-time "$request_timeout" -f -s \
+                "http://127.0.0.1:$FRONTEND_PORT/" "${headers[@]}" >/dev/null 2>&1; then
+                frontend_ready=true
             fi
         fi
-        
-        if [ $((attempt % 5)) -eq 0 ]; then
-            log_info "Still waiting for backend health endpoint... (attempt $attempt/$max_attempts)"
+        if [ "$backend_ready" = true ] && [ "$frontend_ready" = true ]; then
+            # A process may have exited during the HTTP probe.
+            for pid in "${BACKEND_RELOADER_PID:-}" "${FRONTEND_PID:-}"; do
+                if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+                    log_error "Service exited during preview readiness (PID: $pid)"
+                    return 1
+                fi
+            done
+            log_success "Preview services are ready"
+            return 0
         fi
-        
         sleep 1
-        attempt=$((attempt + 1))
     done
-    
-    log_warning "Backend health endpoint did not become ready after $max_attempts attempts"
+    log_error "Preview services did not become ready within $health_timeout seconds"
     return 1
 }
 
@@ -255,18 +299,24 @@ reset_dirty_signal() {
     local response
     local http_code
     if [ -n "$USERNAME" ]; then
-        response=$(curl -s -w "\n%{http_code}" -X POST "$api_url" \
+        if ! response=$(curl --connect-timeout 5 --max-time 20 -sS -w "\n%{http_code}" -X POST "$api_url" \
             -H "Authorization: Bearer $access_token" \
             -H "Accept: application/json" \
             -H "Content-Type: application/json" \
             -H "username: $USERNAME" \
-            --data-raw "{\"value\": \"$value\"}" 2>&1)
+            --data-raw "{\"value\": \"$value\"}"); then
+            log_error "S2S request transport failed" >&2
+            return 1
+        fi
     else
-        response=$(curl -s -w "\n%{http_code}" -X POST "$api_url" \
+        if ! response=$(curl --connect-timeout 5 --max-time 20 -sS -w "\n%{http_code}" -X POST "$api_url" \
             -H "Authorization: Bearer $access_token" \
             -H "Accept: application/json" \
             -H "Content-Type: application/json" \
-            --data-raw "{\"value\": \"$value\"}" 2>&1)
+            --data-raw "{\"value\": \"$value\"}"); then
+            log_error "S2S request transport failed" >&2
+            return 1
+        fi
     fi
     
     http_code=$(echo "$response" | tail -n1)
@@ -276,7 +326,7 @@ reset_dirty_signal() {
         log_success "Dirty signal reset successfully"
         return 0
     else
-        log_warning "Failed to reset dirty signal (HTTP $http_code): $response"
+        log_warning "Failed to reset dirty signal (HTTP $http_code)"
         return 1
     fi
 }
@@ -300,18 +350,24 @@ reset_running_signal() {
     local response
     local http_code
     if [ -n "$USERNAME" ]; then
-        response=$(curl -s -w "\n%{http_code}" -X POST "$api_url" \
+        if ! response=$(curl --connect-timeout 5 --max-time 20 -sS -w "\n%{http_code}" -X POST "$api_url" \
             -H "Authorization: Bearer $access_token" \
             -H "Accept: application/json" \
             -H "Content-Type: application/json" \
             -H "username: $USERNAME" \
-            --data-raw "{\"value\": \"$value\"}" 2>&1)
+            --data-raw "{\"value\": \"$value\"}"); then
+            log_error "S2S request transport failed" >&2
+            return 1
+        fi
     else
-        response=$(curl -s -w "\n%{http_code}" -X POST "$api_url" \
+        if ! response=$(curl --connect-timeout 5 --max-time 20 -sS -w "\n%{http_code}" -X POST "$api_url" \
             -H "Authorization: Bearer $access_token" \
             -H "Accept: application/json" \
             -H "Content-Type: application/json" \
-            --data-raw "{\"value\": \"$value\"}" 2>&1)
+            --data-raw "{\"value\": \"$value\"}"); then
+            log_error "S2S request transport failed" >&2
+            return 1
+        fi
     fi
     
     http_code=$(echo "$response" | tail -n1)
@@ -321,7 +377,7 @@ reset_running_signal() {
         log_success "Running signal reset successfully"
         return 0
     else
-        log_warning "Failed to reset running signal (HTTP $http_code): $response"
+        log_warning "Failed to reset running signal (HTTP $http_code)"
         return 1
     fi
 }
@@ -345,23 +401,29 @@ get_dirty_signal() {
     local response
     local http_code
     if [ -n "$USERNAME" ]; then
-        response=$(curl -s -w "\n%{http_code}" -X GET "$api_url" \
+        if ! response=$(curl --connect-timeout 5 --max-time 20 -sS -w "\n%{http_code}" -X GET "$api_url" \
             -H "Authorization: Bearer $access_token" \
             -H "Accept: application/json" \
             -H "Content-Type: application/json" \
-            -H "username: $USERNAME" 2>&1)
+            -H "username: $USERNAME"); then
+            log_error "S2S request transport failed" >&2
+            return 1
+        fi
     else
-        response=$(curl -s -w "\n%{http_code}" -X GET "$api_url" \
+        if ! response=$(curl --connect-timeout 5 --max-time 20 -sS -w "\n%{http_code}" -X GET "$api_url" \
             -H "Authorization: Bearer $access_token" \
             -H "Accept: application/json" \
-            -H "Content-Type: application/json" 2>&1)
+            -H "Content-Type: application/json"); then
+            log_error "S2S request transport failed" >&2
+            return 1
+        fi
     fi
     
     http_code=$(echo "$response" | tail -n1)
     response=$(echo "$response" | sed '$d')
     
     if [ "$http_code" != "200" ]; then
-        log_warning "Failed to get dirty signal (HTTP $http_code): $response"
+        log_warning "Failed to get dirty signal (HTTP $http_code)"
         return 1
     fi
     
@@ -438,8 +500,8 @@ check_and_reload_env_if_dirty() {
     
     if get_dirty_signal; then
         log_warning "Dirty signal detected, reloading environment variables..."
-        cd "$BACKEND_DIR"
-        process_env_with_placeholders "$local_ip" "$backend_port" "$frontend_port" "$local_mode"
+        cd "$BACKEND_DIR" || return 1
+        process_env_with_placeholders "$local_ip" "$backend_port" "$frontend_port" "$local_mode" || return 1
         log_success "Environment variables reloaded successfully"
         return 0
     else
@@ -454,6 +516,7 @@ fetch_env_from_api() {
     local base_url=$1
     local access_token=$2
     local app_id=$3
+    local output_format=${4:-text}
     
     if [ -z "$base_url" ] || [ -z "$access_token" ]; then
         log_error "Base URL and access token are required for API fetch" >&2
@@ -476,32 +539,37 @@ fetch_env_from_api() {
     # Make API call
     local response
     local http_code
-    if [ -n "$USERNAME" ]; then
-        response=$(curl -s -w "\n%{http_code}" -X GET "$api_url" \
+    local attempt
+    local headers=()
+    [ -z "$USERNAME" ] || headers=(-H "username: $USERNAME")
+    # Retry only transport failures here, before starting either service. Each
+    # transfer has a 20s limit; three attempts plus backoff take at most 62s.
+    for attempt in 1 2 3; do
+        if response=$(curl --connect-timeout 5 --max-time 20 -sS -w "\n%{http_code}" -X GET "$api_url" \
             -H "Authorization: Bearer $access_token" \
             -H "Accept: application/json" \
-            -H "Content-Type: application/json" \
-            -H "username: $USERNAME" 2>&1)
-    else
-        response=$(curl -s -w "\n%{http_code}" -X GET "$api_url" \
-            -H "Authorization: Bearer $access_token" \
-            -H "Accept: application/json" \
-            -H "Content-Type: application/json" 2>&1)
-    fi
+            -H "Content-Type: application/json" "${headers[@]}"); then
+            break
+        fi
+        if [ "$attempt" = 3 ]; then
+            log_error "S2S request transport failed after 3 attempts" >&2
+            return 1
+        fi
+        log_warning "S2S request transport failed; retrying ($attempt/3)" >&2
+        sleep 1
+    done
     
     http_code=$(echo "$response" | tail -n1)
     response=$(echo "$response" | sed '$d')
     
     if [ "$http_code" != "200" ]; then
         { log_error "API call failed with HTTP code $http_code"; } >&2
-        { log_error "Response: $response"; } >&2
         return 1
     fi
     
     # Check if response is valid JSON and contains data
     if ! echo "$response" | grep -q '"code"'; then
         { log_error "Invalid API response format"; } >&2
-        { log_error "Response: $response"; } >&2
         return 1
     fi
     
@@ -509,7 +577,6 @@ fetch_env_from_api() {
     local code=$(echo "$response" | grep -o '"code"[[:space:]]*:[[:space:]]*[0-9]*' | grep -o '[0-9]*')
     if [ "$code" != "0" ]; then
         { log_error "API returned error code: $code"; } >&2
-        { log_error "Response: $response"; } >&2
         return 1
     fi
     
@@ -528,36 +595,52 @@ fetch_env_from_api() {
 import json
 import sys
 import base64
+import re
 
 try:
     response_b64 = sys.stdin.read().strip()
     response = base64.b64decode(response_b64).decode('utf-8')
     data = json.loads(response)
-    if data.get('code') == 0 and 'data' in data:
-        for item in data['data']:
+    if data.get('code') == 0 and isinstance(data.get('data'), list):
+        for index, item in enumerate(data['data'], 1):
             conf_key = item.get('conf_key', '')
             conf_value = item.get('conf_value', '')
-            if conf_key:
-                print(f\"{conf_key}={conf_value}\")
+            if not isinstance(conf_key, str) or not re.fullmatch(r'[a-zA-Z_][a-zA-Z0-9_]*', conf_key):
+                print(f'WARNING: Skipping invalid environment variable name at record {index}', file=sys.stderr)
+                continue
+            if conf_key in ('MGX_21503_TEMPLATE_PREVIEW_LIFECYCLE_ENABLED', 'MGX_PREVIEW_READINESS_TIMEOUT_SECONDS'):
+                print(f'WARNING: Skipping platform-controlled environment variable at record {index}', file=sys.stderr)
+                continue
+            # Preserve the historical f-string conversion of non-string values.
+            conf_value = str(conf_value)
+            if '\x00' in conf_value:
+                raise ValueError('Invalid environment variable value')
+            if sys.argv[1] == 'base64':
+                conf_value = base64.b64encode(conf_value.encode('utf-8')).decode('ascii')
+            print(f\"{conf_key}={conf_value}\")
     else:
         print(f\"Error: API returned code {data.get('code')}\", file=sys.stderr)
         sys.exit(1)
-except Exception as e:
-    print(f\"Error parsing JSON: {e}\", file=sys.stderr)
+except Exception:
+    print('Error parsing API configuration', file=sys.stderr)
     sys.exit(1)
-")
+" "$output_format")
         local parse_exit_code=$?
-        if [ $parse_exit_code -eq 0 ] && [ -n "$env_content" ]; then
+        if [ $parse_exit_code -eq 0 ]; then
             { log_success "Successfully fetched environment variables from API"; } >&2
             { log_debug "Fetched $(echo "$env_content" | wc -l | tr -d ' ') environment variables"; } >&2
             # Output the content to stdout
-            echo "$env_content"
+            [ -z "$env_content" ] || printf '%s\n' "$env_content"
             return 0
         else
             { log_error "Failed to parse API response (exit code: $parse_exit_code)"; } >&2
             return 1
         fi
     else
+        if [ "$output_format" = base64 ]; then
+            log_error "python3 is required for lossless API configuration" >&2
+            return 1
+        fi
         # Fallback: try to parse manually (less reliable)
         { log_warning "python3 not available, attempting manual JSON parsing"; } >&2
         # This is a simplified parser - may not work for all cases
@@ -1011,36 +1094,118 @@ start_services_with_retry() {
 }
 
 # Cleanup function
+# Collect only descendants of the service processes started by this shell.
+_mgx_preview_process_tree() {
+    local pid="$1" child_pid
+    for child_pid in $(pgrep -P "$pid" 2>/dev/null || true); do
+        _mgx_preview_process_tree "$child_pid"
+    done
+    echo "$pid"
+}
+
+_MGX_PREVIEW_CLEANUP_STARTED=0
 cleanup() {
+    if [ "${MGX_21503_TEMPLATE_PREVIEW_LIFECYCLE_ENABLED:-true}" = false ]; then
+        # Keep the pre-MGX-21503 cleanup behavior available at runtime, including
+        # for workspaces whose startup functions have already been migrated.
+        log_info "Cleaning up processes..."
+        if [ -n "${BACKEND_RELOADER_PID:-}" ]; then
+            local backend_child_pids=$(pgrep -P "$BACKEND_RELOADER_PID" 2>/dev/null || true)
+            if [ -n "$backend_child_pids" ]; then
+                local child_pid
+                for child_pid in $backend_child_pids; do
+                    kill "$child_pid" 2>/dev/null || true
+                done
+                sleep 1
+            fi
+            kill "$BACKEND_RELOADER_PID" 2>/dev/null || true
+            log_info "Backend process stopped (PID: $BACKEND_RELOADER_PID)"
+        fi
+        if [ -n "${FRONTEND_PID:-}" ]; then
+            kill "$FRONTEND_PID" 2>/dev/null || true
+            log_info "Frontend process stopped (PID: $FRONTEND_PID)"
+        fi
+        sleep 2
+        log_success "Cleanup completed"
+        return 0
+    fi
+    [ "$_MGX_PREVIEW_CLEANUP_STARTED" = 1 ] && return 0
+    _MGX_PREVIEW_CLEANUP_STARTED=1
+    # EXIT owns cleanup; repeated signals must not interrupt it or run it twice.
+    trap '' INT TERM
     log_info "Cleaning up processes..."
 
-    # Kill backend process: child processes first, then reloader
-    if [ ! -z "$BACKEND_RELOADER_PID" ]; then
-        local backend_child_pids=$(pgrep -P $BACKEND_RELOADER_PID 2>/dev/null || true)
-        if [ ! -z "$backend_child_pids" ]; then
-            for child_pid in $backend_child_pids; do
-                kill $child_pid 2>/dev/null || true
+    local pid parent_pid child_pid roots="" pids="" attempt alive
+    for pid in "${_MGX_PREVIEW_MAIN_PID:-}" "${BACKEND_RELOADER_PID:-}" "${FRONTEND_PID:-}"; do
+        case "$pid" in ''|*[!0-9]*) continue ;; esac
+        if parent_pid=$(ps -o ppid= -p "$pid" 2>/dev/null); then
+            parent_pid=${parent_pid//[[:space:]]/}
+        else
+            # pgrep is also used for the descendant walk. It can establish
+            # direct ownership when the image lacks procps-compatible ps.
+            parent_pid=""
+            for child_pid in $(pgrep -P "$$" 2>/dev/null || true); do
+                [ "$child_pid" != "$pid" ] || parent_pid=$$
             done
-            sleep 1
         fi
-        kill $BACKEND_RELOADER_PID 2>/dev/null || true
-        log_info "Backend process stopped (PID: $BACKEND_RELOADER_PID)"
-    fi
-
-    # Kill frontend process
-    if [ ! -z "$FRONTEND_PID" ]; then
-        kill $FRONTEND_PID 2>/dev/null || true
-        log_info "Frontend process stopped (PID: $FRONTEND_PID)"
-    fi
-
-    # Wait for processes to exit completely
-    sleep 2
-
+        # Do not signal a stale PID that now belongs to another process.
+        [ "$parent_pid" = "$$" ] || continue
+        roots="$roots $pid"
+        pids="$pids $(_mgx_preview_process_tree "$pid")"
+    done
+    for pid in $pids; do
+        kill -TERM "$pid" 2>/dev/null || true
+    done
+    for attempt in 1 2 3; do
+        alive=false
+        for pid in $pids; do
+            if kill -0 "$pid" 2>/dev/null; then alive=true; break; fi
+        done
+        [ "$alive" = false ] && break
+        sleep 1
+    done
+    for pid in $pids; do
+        if kill -0 "$pid" 2>/dev/null; then
+            kill -KILL "$pid" 2>/dev/null || true
+        fi
+    done
+    for pid in $roots; do
+        wait "$pid" 2>/dev/null || true
+    done
+    # This is a process-tree snapshot: a descendant created during cleanup may
+    # outlive it and retain an inherited lock FD until that descendant exits.
+    # The shell exits after cleanup, releasing its own startup lock FD.
     log_success "Cleanup completed"
 }
 
-# Set signal handling
-trap cleanup EXIT INT TERM
+# Set signal handling. The rollback path retains the old non-exiting traps.
+if [ "${MGX_21503_TEMPLATE_PREVIEW_LIFECYCLE_ENABLED:-true}" = false ]; then
+    trap cleanup EXIT INT TERM
+else
+    trap cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+fi
+
+# Waiting on a foreground installer defers Bash traps. Keep an interruptible
+# supervisor outside main; its fresh Bash worker retains normal $$ ownership.
+_mgx_preview_run_main() {
+    if [ "${MGX_21503_TEMPLATE_PREVIEW_LIFECYCLE_ENABLED:-true}" = false ]; then
+        unset _MGX_PREVIEW_WORKER
+        main "$@"
+    elif [ "${_MGX_PREVIEW_WORKER:-}" = 1 ]; then
+        # The marker selects this shell only; descendants must get a supervisor
+        # when they invoke the script themselves.
+        unset _MGX_PREVIEW_WORKER
+        main "$@"
+    else
+        _MGX_PREVIEW_WORKER=1 bash "$0" "$@" &
+        _MGX_PREVIEW_MAIN_PID=$!
+        local status=0
+        wait "$_MGX_PREVIEW_MAIN_PID" || status=$?
+        return "$status"
+    fi
+}
 
 # Parse command line arguments
 parse_arguments() {
@@ -1246,7 +1411,10 @@ main() {
         log_info "To start the services, run: $0"
     else
         # Wait for backend health endpoint to be ready before displaying success message
-        wait_for_backend_health
+        if ! wait_for_backend_health; then
+            [ "${MGX_21503_TEMPLATE_PREVIEW_LIFECYCLE_ENABLED:-true}" = false ] || return 1
+            log_warning "Continuing after backend health failure with legacy startup behavior"
+        fi
         
         log_success "=== Application Started Successfully ==="
         echo "Backend URL:  http://$LOCAL_IP:$BACKEND_PORT"
@@ -1263,7 +1431,8 @@ main() {
         # Only check dirty signal if using API mode (.env not exists)
         local env_file="$SCRIPT_DIR/.env"
         if [ ! -f "$env_file" ]; then
-            check_and_reload_env_if_dirty "$LOCAL_IP" "$BACKEND_PORT" "$FRONTEND_PORT" "$LOCAL_MODE"
+            check_and_reload_env_if_dirty "$LOCAL_IP" "$BACKEND_PORT" "$FRONTEND_PORT" "$LOCAL_MODE" || \
+                log_warning "Environment reload failed; keeping ready preview services running"
         else
             log_info "Using file-based mode, skipping dirty signal check"
         fi
@@ -1274,4 +1443,4 @@ main() {
 }
 
 # Run main function
-main "$@"
+_mgx_preview_run_main "$@"
