@@ -13,7 +13,8 @@ Typical cases: summarizing reports, answering PDF questions, extracting tables o
 
 ## Command
 
-Use `PdfAnalyzer.analyze_pdfs`.
+Select the registered `Terminal.run` command through structured tool calling to run `scripts/analyze.py` from this Skill directory. Use the absolute script path derived from this `SKILL.md`, keep the current working directory, and pass the request as stdin JSON. A short page range can run in the foreground; for large ranges or batches set `run_in_background` to `true` and later read the returned tab with `Terminal.read_tab`.
+Do not use shell pipes, output redirection, text parsing with `grep`, `cut`, `jq`, or similar tools, or `|| true` to mask failures.
 
 ## Inputs
 
@@ -42,17 +43,19 @@ Each result item may include:
 
 - Use `Editor.read` only for simple text lookup or direct extraction when PDF understanding is unnecessary.
 - Use this skill for summarization, Q&A, structured extraction, or any task that depends on PDF layout, charts, or tables.
-- The current tool only supports local PDF files and Claude-based PDF understanding.
-- Keep page ranges reasonable. The tool supports up to 80 pages per request window.
+- The current script only supports local PDF files and Claude-based PDF understanding.
+- Keep page ranges reasonable. The underlying analyzer supports up to 80 pages per request window.
 - If `page_end` is beyond the real page count, the request does not fail; the tool returns the actual resolved `page_end` in the result.
 - Read the useful answer from `result`.
 
-## XML Example
+## Native Terminal tool-call example
 
-```xml
-<PdfAnalyzer.analyze_pdfs>
-<pdfs>
-[
+Select `Terminal.run` through structured tool calling and pass the following shell text as its `cmd` argument. Do not emit this example as assistant text.
+
+```bash
+python "/absolute/path/to/.atoms/skills/pdf-understanding/scripts/analyze.py" <<'JSON'
+{
+  "pdfs": [
   {
     "pdf_path": "/absolute/path/to/docs/annual-report.pdf",
     "instruction": "Summarize the main revenue drivers and mention the relevant page numbers.",
@@ -60,7 +63,7 @@ Each result item may include:
     "page_start": 1,
     "page_end": 20
   }
-]
-</pdfs>
-</PdfAnalyzer.analyze_pdfs>
+  ]
+}
+JSON
 ```

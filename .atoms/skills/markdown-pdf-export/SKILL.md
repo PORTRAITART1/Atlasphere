@@ -13,12 +13,13 @@ Typical cases: report export, printable proposal, presentation handout, final de
 
 ## Command
 
-Use `MarkdownPdfCreator.convert_file`.
+Select the registered `Terminal.run` command through structured tool calling to run `scripts/export.py` from this Skill directory. Use the absolute script path derived from this `SKILL.md`, keep the current working directory, and pass the request as stdin JSON. It normally runs in the foreground; for a large document set `run_in_background` to `true` and later read the returned tab with `Terminal.read_tab`.
+Do not use shell pipes, output redirection, text parsing with `grep`, `cut`, `jq`, or similar tools, or `|| true` to mask failures.
 
 ## Inputs
 
 - `markdown_path`: source Markdown file path.
-- `output_path`: optional target PDF path or output directory. If omitted, the tool uses the source directory and the same stem.
+- `output_path`: optional target PDF path or output directory. If omitted, the tool writes `<workspace>/assets/documents/<source-stem>.pdf`, adding `_2`, `_3`, etc. if the filename is already taken. Explicit destinations retain overwrite behavior.
 - `title`: optional PDF title override.
 - `enable_math`: optional boolean for MathJax rendering. Defaults to `true`.
 - `enable_mermaid`: optional boolean for Mermaid rendering. Defaults to `true`.
@@ -40,29 +41,23 @@ The result may include:
 - Prefer leaving `enable_math` and `enable_mermaid` enabled unless the document clearly does not need them.
 - Use `keep_html: true` only when you need to debug rendering or keep the intermediate HTML artifact.
 - Read the final PDF location from `output_path`.
+- New user-facing PDFs belong in `<workspace>/assets/documents/`, so users can find them in Assets. Do not choose `reports/`, the workspace root, or `app/frontend/assets/` for new deliverables. Keep source Markdown and temporary files in their existing locations; do not copy them just to populate Assets.
+- For a new PDF, omit `output_path`: the exporter reserves a free filename before reporting progress and publishes only the completed file. Do not pass an explicit path merely to select the default Assets directory.
+- When updating an existing PDF or following a user-specified destination, pass that exact `output_path`; do not silently move it or create an extra copy. Verify the returned PDF exists and is non-empty before reporting success.
 - This is an internal export tool, not an end-user runtime feature.
 
-## XML Example
+## Native Terminal tool-call example
 
-```xml
-<MarkdownPdfCreator.convert_file>
-<markdown_path>
-/absolute/path/to/reports/quarterly-summary.md
-</markdown_path>
-<output_path>
-/absolute/path/to/reports/quarterly-summary.pdf
-</output_path>
-<title>
-Quarterly Summary
-</title>
-<enable_math>
-True
-</enable_math>
-<enable_mermaid>
-True
-</enable_mermaid>
-<keep_html>
-False
-</keep_html>
-</MarkdownPdfCreator.convert_file>
+Select `Terminal.run` through structured tool calling and pass the following shell text as its `cmd` argument. Do not emit this example as assistant text.
+
+```bash
+python "/absolute/path/to/.atoms/skills/markdown-pdf-export/scripts/export.py" <<'JSON'
+{
+  "markdown_path": "/absolute/path/to/workspace/reports/quarterly-summary.md",
+  "title": "Quarterly Summary",
+  "enable_math": true,
+  "enable_mermaid": true,
+  "keep_html": false
+}
+JSON
 ```

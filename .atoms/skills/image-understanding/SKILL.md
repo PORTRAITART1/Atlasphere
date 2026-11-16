@@ -13,7 +13,8 @@ Typical cases: OCR, UI screenshot analysis, chart reading, image QA, asset inspe
 
 ## Command
 
-Use `ImageAnalyzer.analyze_images`.
+Select the registered `Terminal.run` command through structured tool calling to run `scripts/analyze.py` from this Skill directory. Use the absolute script path derived from this `SKILL.md`, keep the current working directory, and pass the request as stdin JSON. A small request can run in the foreground; for a large batch set `run_in_background` to `true` and later read the returned tab with `Terminal.read_tab`.
+Do not use shell pipes, output redirection, text parsing with `grep`, `cut`, `jq`, or similar tools, or `|| true` to mask failures.
 
 ## Inputs
 
@@ -42,12 +43,14 @@ Each result item may include:
 - Read the useful content from `result`.
 - If you need OCR or QA for images extracted from Office documents, this skill is also the follow-up tool.
 
-## XML Example
+## Native Terminal tool-call example
 
-```xml
-<ImageAnalyzer.analyze_images>
-<images>
-[
+Select `Terminal.run` through structured tool calling and pass the following shell text as its `cmd` argument. Do not emit this example as assistant text.
+
+```bash
+python "/absolute/path/to/.atoms/skills/image-understanding/scripts/analyze.py" <<'JSON'
+{
+  "images": [
   {
     "image_path": "/absolute/path/to/mockups/pricing-table.png",
     "mode": "summary",
@@ -62,7 +65,7 @@ Each result item may include:
     "mode": "qa",
     "instruction": "What error message is visible in the top-right alert?"
   }
-]
-</images>
-</ImageAnalyzer.analyze_images>
+  ]
+}
+JSON
 ```
