@@ -24,6 +24,12 @@ export default function Footer() {
             <p className="text-gray-400 text-sm max-w-md leading-relaxed">
               {t('footer.description')}
             </p>
+            <a
+              href="mailto:contact@atlasphere.pub"
+              className="mt-4 inline-flex text-sm font-medium text-amber-400 hover:text-amber-300 transition-colors"
+            >
+              contact@atlasphere.pub
+            </a>
           </div>
 
           {/* Navigation */}
