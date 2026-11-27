@@ -2,14 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" >
-    <link rel="icon" media="(prefers-color-scheme: light)" href="/icons/icon-192.png" >
+    <link data-mgx-overview="icon" rel="icon" media="(prefers-color-scheme: light)" href="https://atoms.dev/api/v1/public-files/cover?path=/cover/317389/2026-08-02/fc1cc29c291a44aebb1673a6670dacba_cropped-image.png" >
     <meta name="viewport" content="width=device-width, initial-scale=1.0" >
     <title data-mgx-overview="title">Blog | Atlasphere</title>
-    <meta name="description" content="Gouvernance décentralisée pour Pi Network. Votez, financez et construisez l&#39;avenir de votre communauté." >
+    <meta data-mgx-overview="description" name="description" content="C&#x27;est une plateforme de gouvernance communautaire et permet de proposer, voter et financer des projets qui améliorent l&#x27;écosystème local et mondial." >
     <meta name="author" content="Atlasphere" >
 
     <meta data-mgx-overview="og:title" property="og:title" content="Atlasphere" >
-    <meta property="og:description" content="Gouvernance décentralisée pour Pi Network. Votez, financez et construisez l&#39;avenir de votre communauté." >
+    <meta data-mgx-overview="og:description" property="og:description" content="C&#x27;est une plateforme de gouvernance communautaire et permet de proposer, voter et financer des projets qui améliorent l&#x27;écosystème local et mondial." >
     <meta property="og:type" content="website" >
 
     <!-- PWA Meta Tags -->
@@ -19,11 +19,13 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" >
     <meta name="apple-mobile-web-app-title" content="Atlasphere" >
     <link rel="apple-touch-icon" href="/icons/icon-192.png" >
-    <meta property="og:image" content="/icons/icon-512.png" >
+    <meta data-mgx-overview="og:image" property="og:image" content="https://atoms.dev/api/v1/public-files/cover?path=/cover/317389/2026-08-02/fc1cc29c291a44aebb1673a6670dacba_cropped-image.png" >
   <meta data-mgx-overview="twitter:title" name="twitter:title" content="Atlasphere" >
-  <meta name="twitter:image" content="/icons/icon-512.png" >
+  <meta data-mgx-overview="twitter:image" name="twitter:image" content="https://atoms.dev/api/v1/public-files/cover?path=/cover/317389/2026-08-02/fc1cc29c291a44aebb1673a6670dacba_cropped-image.png" >
   <link rel="icon" media="(prefers-color-scheme: dark)" href="/icons/icon-192.png" >
-  <script type="module" crossorigin src="/assets/index-Bs7wPMWM.js"></script>
+  <meta data-mgx-overview="twitter:description" name="twitter:description" content="C&#x27;est une plateforme de gouvernance communautaire et permet de proposer, voter et financer des projets qui améliorent l&#x27;écosystème local et mondial." >
+  <link data-mgx-overview="dark-icon" rel="icon" media="(prefers-color-scheme: dark)" href="https://atoms.dev/api/v1/public-files/cover?path=/cover/317389/2026-08-02/8d956dcaf7a9462398ab1690cfc37ead_cropped-image.png" >
+  <script type="module" crossorigin src="/assets/index-DaXcVASD.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/ui-vendor-BtzKg__f.js">
   <link rel="modulepreload" crossorigin href="/assets/utils-vendor-sEczflR3.js">
   <link rel="modulepreload" crossorigin href="/assets/query-vendor-bVBES9UU.js">
@@ -44,11 +46,18 @@
     <div id="root"><main class="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(14,165,233,0.14),_transparent_36%),linear-gradient(180deg,_#f8fafc_0%,_#eff6ff_100%)] text-slate-900"><section class="mx-auto max-w-5xl px-6 py-16 sm:py-20"><div class="max-w-3xl space-y-5"><p class="text-sm font-semibold uppercase tracking-[0.24em] text-sky-700">Blog Starter</p><h1 class="font-serif text-4xl leading-tight text-slate-950 sm:text-5xl">Start with a blog section that is ready to grow with your SEO site</h1><p class="text-lg leading-8 text-slate-600">This is the starter blog index. Add Markdown files under `seo/content/` and the site will automatically generate the list, article pages, and prerender routes.</p></div><div class="mt-12 grid gap-6"><section class="rounded-[2rem] border border-dashed border-sky-200 bg-white/80 p-8"><h2 class="font-serif text-2xl text-slate-950">No articles yet</h2><p class="mt-3 max-w-2xl text-base leading-7 text-slate-600">Add Markdown files under `seo/content/` and article cards will appear here automatically. This keeps the starter clean by default while making it easy to begin publishing content for your own SEO strategy.</p></section></div></section></main></div>
     <!-- Pi Network SDK - required for Pi Browser authentication -->
     <script src="https://sdk.minepi.com/pi-sdk.js?v=128"></script>
-    <!-- Service Worker Registration -->
+    <!-- Remove the legacy PWA worker so deployments cannot serve stale HTML or bundles. -->
     <script>
       if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js').catch(() => {});
+        window.addEventListener('load', async () => {
+          const registrations = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(registrations.map((registration) => registration.unregister()));
+          const cacheNames = await caches.keys();
+          await Promise.all(
+            cacheNames
+              .filter((name) => name.startsWith('atlasphere-'))
+              .map((name) => caches.delete(name)),
+          );
         });
       }
     </script>

@@ -32,11 +32,18 @@
     <!-- Pi Network SDK - required for Pi Browser authentication -->
     <script src="https://sdk.minepi.com/pi-sdk.js?v=128"></script>
     <script type="module" src="/src/main.tsx"></script>
-    <!-- Service Worker Registration -->
+    <!-- Remove the legacy PWA worker so deployments cannot serve stale HTML or bundles. -->
     <script>
       if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js').catch(() => {});
+        window.addEventListener('load', async () => {
+          const registrations = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(registrations.map((registration) => registration.unregister()));
+          const cacheNames = await caches.keys();
+          await Promise.all(
+            cacheNames
+              .filter((name) => name.startsWith('atlasphere-'))
+              .map((name) => caches.delete(name)),
+          );
         });
       }
     </script>

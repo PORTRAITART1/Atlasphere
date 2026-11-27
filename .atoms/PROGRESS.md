@@ -97,6 +97,7 @@ Predictions, EcoSensors, EcoNFT, QuadraticVoting, ClimateDashboard, CarbonCredit
 - [done] Pseudo officiel uniformisé dans le livrable : `portraitart`
 
 ## Progress Log
+- 2026-11-26 Alex : écran vide public diagnostiqué — serveur, santé et bundles répondaient en 200, mais le service worker PWA `atlasphere-v2` pouvait servir un HTML obsolète incompatible avec les nouveaux bundles ; cache applicatif supprimé, worker désinscrit et purge automatique ajoutée au chargement.
 - 2026-11-26 Alex : lenteur de mise à jour diagnostiquée — contexte Docker d’environ 3 Go incluant `node_modules`, deux builds frontend de 250 Mo, médias et archives ; ajout d’exclusions réduisant le contexte à ~56 Mo et Dockerfile multi-stage avec caches séparés pour pnpm/pip. Docker indisponible localement, validation d’image à effectuer par le déploiement Atoms.
 - 2026-11-26 Alex : contact professionnel `contact@atlasphere.pub` ajouté comme lien cliquable dans le pied de page et dans les pages juridiques anglaises/françaises ; validation lint/build et rendu séparés.
 - 2026-11-26 Alex : système de paiement Pi Testnet finalisé pour l’App ID Atlasphere — installation/build de déploiement alignés sur pnpm verrouillé, SDK en sandbox explicite, backend configuré par variables runtime Testnet, alias `/api/payments/approve|complete` réellement exposés, clé de validation synchronisée, py_compile, lint, build et routes OpenAPI validés ; test réel restant à effectuer par 5 comptes Pi distincts dans Pi Browser.
