@@ -261,20 +261,14 @@ async function onIncompletePaymentFound(payment: APIPayment) {
       console.log('[Atlasphere] Approving incomplete payment:', payment.identifier);
 
       const piAccessToken = localStorage.getItem('atlasphere_pi_token') || '';
-      const base = getAPIBaseURL();
-      const approveResponse = await fetch(`${base}/api/v1/pi-pay/approve`, {
+      await client.apiCall.invoke({
+        url: '/api/payments/approve',
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        data: {
           payment_id: payment.identifier,
           pi_access_token: piAccessToken,
-        }),
+        },
       });
-
-      if (!approveResponse.ok) {
-        const errText = await approveResponse.text();
-        throw new Error(`Approbation échouée: ${approveResponse.status} ${errText}`);
-      }
     }
 
     if (payment.transaction?.verified && !payment.status.developer_completed) {
@@ -502,22 +496,14 @@ export async function createPiPayment(
       {
         onReadyForServerApproval: async (paymentId: string) => {
           try {
-            const apiBase = getAPIBaseURL();
-            const response = await fetch(`${apiBase}/api/v1/pi-pay/approve`, {
+            await client.apiCall.invoke({
+              url: '/api/payments/approve',
               method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({
+              data: {
                 payment_id: paymentId,
                 pi_access_token: auth.accessToken,
-              }),
+              },
             });
-
-            if (!response.ok) {
-              const errText = await response.text();
-              throw new Error(`HTTP ${response.status}: ${errText}`);
-            }
 
             console.log('[Atlasphere] Payment approved by server:', paymentId);
           } catch (err) {
