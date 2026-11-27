@@ -35,13 +35,20 @@ if ! python3 -c "import fastapi" 2>/dev/null; then
     pip install -r requirements.txt --quiet || pip3 install -r requirements.txt --quiet
 fi
 
-# Install frontend dependencies with the repository's pnpm lockfile.
+# Install frontend dependencies only when the required executables are absent.
+# A lock prevents the preview preparer and this startup script from launching
+# two expensive pnpm linking passes concurrently on the shared workspace.
 echo "[INFO] Checking frontend dependencies..."
-if [ ! -x "$FRONTEND_DIR/node_modules/.bin/vite" ]; then
+if [ ! -x "$FRONTEND_DIR/node_modules/.bin/vite" ] || [ ! -x "$FRONTEND_DIR/node_modules/.bin/eslint" ]; then
     echo "[INFO] Installing frontend dependencies with pnpm..."
     cd "$FRONTEND_DIR"
     command -v pnpm >/dev/null 2>&1 || npm install --global pnpm@10.14.0
-    pnpm install --frozen-lockfile
+    (
+        flock -x 9
+        if [ ! -x "$FRONTEND_DIR/node_modules/.bin/vite" ] || [ ! -x "$FRONTEND_DIR/node_modules/.bin/eslint" ]; then
+            pnpm install --frozen-lockfile --prefer-offline
+        fi
+    ) 9>"$SCRIPT_DIR/.pnpm-install.lock"
 fi
 
 # Build frontend
