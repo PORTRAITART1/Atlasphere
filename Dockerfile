@@ -1,45 +1,35 @@
-# Dockerfile for Atlasphere backend (FastAPI)
-# Author: portraitart
-# Purpose: Launch backend + frontend on Atoms
+# Build Atlasphere's frontend separately so dependency layers remain cached.
+FROM node:20-slim AS frontend-builder
 
+WORKDIR /build/app/frontend
+RUN corepack enable && corepack prepare pnpm@10.14.0 --activate
+
+COPY app/frontend/package.json app/frontend/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+
+COPY app/frontend/ ./
+RUN pnpm run build
+
+
+# Runtime image for the FastAPI backend and compiled frontend.
 FROM python:3.11-slim
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    curl \
-    git \
-    build-essential \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Set working directory
 WORKDIR /app
+ENV PYTHONPATH=/app:/app/app/backend \
+    IS_LAMBDA=false \
+    ENVIRONMENT=dev
 
-# Copy project files
-COPY . .
+# Cache Python dependencies independently from application source changes.
+COPY app/backend/requirements.txt /tmp/backend-requirements.txt
+RUN pip install --no-cache-dir -r /tmp/backend-requirements.txt
 
-# Set PYTHONPATH
-ENV PYTHONPATH=/app:/app/backend
-ENV IS_LAMBDA=false
-ENV ENVIRONMENT=dev
+COPY app ./app
+COPY --from=frontend-builder /build/app/frontend/dist/. ./app/backend/static/
 
-# Install Python dependencies
-RUN pip install --no-cache-dir -r app/backend/requirements.txt || \
-    pip install --no-cache-dir -r requirements.txt
-
-# Build frontend (React) with the repository's locked package manager.
-RUN apt-get update && apt-get install -y nodejs npm && rm -rf /var/lib/apt/lists/*
-WORKDIR /app/app/frontend
-RUN npm install --global pnpm@10.14.0 \
-    && pnpm install --frozen-lockfile \
-    && pnpm run build
-RUN mkdir -p /app/app/backend/static \
-    && cp -a dist/. /app/app/backend/static/
-WORKDIR /app
-
-
-# Expose ports
-EXPOSE 8000 3000
-
-# Start backend
+EXPOSE 8000
 WORKDIR /app/app/backend
-CMD rm -f ./atlasphere_render.db && python3 -m uvicorn app.backend.main:app --host 0.0.0.0 --port $PORT
+CMD ["sh", "-c", "rm -f ./atlasphere_render.db && python3 -m uvicorn app.backend.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
