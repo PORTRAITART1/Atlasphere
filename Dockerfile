@@ -26,11 +26,14 @@ ENV ENVIRONMENT=dev
 RUN pip install --no-cache-dir -r app/backend/requirements.txt || \
     pip install --no-cache-dir -r requirements.txt
 
-# Build frontend (React) - REQUIRED for assets to be served
+# Build frontend (React) with the repository's locked package manager.
 RUN apt-get update && apt-get install -y nodejs npm && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/app/frontend
-RUN npm install && npm run build
-RUN cp -r dist/* /app/app/backend/static/
+RUN npm install --global pnpm@10.14.0 \
+    && pnpm install --frozen-lockfile \
+    && pnpm run build
+RUN mkdir -p /app/app/backend/static \
+    && cp -a dist/. /app/app/backend/static/
 WORKDIR /app
 
 

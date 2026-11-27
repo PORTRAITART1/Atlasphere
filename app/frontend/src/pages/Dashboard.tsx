@@ -62,7 +62,9 @@ export default function Dashboard() {
             setRealStats(stats);
           }
         }
-      } catch {}
+      } catch {
+        // Les statistiques sont informatives et ne doivent pas bloquer le tableau de bord.
+      }
     } catch (err) {
       console.error('Failed to load dashboard data:', err);
     } finally {

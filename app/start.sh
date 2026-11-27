@@ -35,18 +35,19 @@ if ! python3 -c "import fastapi" 2>/dev/null; then
     pip install -r requirements.txt --quiet || pip3 install -r requirements.txt --quiet
 fi
 
-# Install frontend dependencies if needed
+# Install frontend dependencies with the repository's pnpm lockfile.
 echo "[INFO] Checking frontend dependencies..."
-if [ ! -d "$FRONTEND_DIR/node_modules" ]; then
-    echo "[INFO] Installing frontend dependencies..."
+if [ ! -x "$FRONTEND_DIR/node_modules/.bin/vite" ]; then
+    echo "[INFO] Installing frontend dependencies with pnpm..."
     cd "$FRONTEND_DIR"
-    npm install --silent || pnpm install --silent
+    command -v pnpm >/dev/null 2>&1 || npm install --global pnpm@10.14.0
+    pnpm install --frozen-lockfile
 fi
 
 # Build frontend
 echo "[INFO] Building frontend..."
 cd "$FRONTEND_DIR"
-npm run build || pnpm build
+pnpm run build
 
 # Start backend on port 8000 (in background)
 echo "[INFO] Starting backend on port 8000..."

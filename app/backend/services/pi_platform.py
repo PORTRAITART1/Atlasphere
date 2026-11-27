@@ -20,12 +20,13 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
+PI_NETWORK_MODE = os.getenv("PI_NETWORK_MODE", "testnet").strip().lower()
+PI_SANDBOX_MODE = os.getenv("PI_SANDBOX_MODE", "true").strip().lower() == "true"
+IS_TESTNET = PI_SANDBOX_MODE or PI_NETWORK_MODE in {"sandbox", "testnet"}
 PI_API_BASE = os.getenv("PI_API_BASE_URL", "").strip() or (
-    "https://api.testnet.minepi.com"
-    if os.getenv("TESTNET", "false").lower() == "true"
-    else "https://api.minepi.com"
+    "https://api.testnet.minepi.com" if IS_TESTNET else "https://api.minepi.com"
 )
-ATLASPHERE_WALLET_ADDRESS = "GDLC46ZJ2RBHR5MDYRMY2KLZJ2QRORPVTNCIM5EZROONZRQLAPEHVD75"
+ATLASPHERE_WALLET_ADDRESS = os.getenv("PI_APP_WALLET_ADDRESS", "").strip()
 # The Pi wallet cancels a payment when the server approval takes too long
 # (~10 seconds), so every Pi Platform call must fail fast rather than hang.
 DEFAULT_TIMEOUT = 4.0
@@ -63,8 +64,13 @@ def get_api_key() -> str:
 
 
 def is_configured() -> bool:
-    """True when the Pi Platform API key is available on the server."""
-    return bool(get_api_key())
+    """True when the Testnet payment configuration is available."""
+    return bool(get_api_key() and ATLASPHERE_WALLET_ADDRESS)
+
+
+def network_name() -> str:
+    """Return the configured Pi network label used by the audit ledger."""
+    return "testnet" if IS_TESTNET else "mainnet"
 
 
 class PiPlatformService:
@@ -227,4 +233,4 @@ def detect_network(payment: Dict[str, Any]) -> str:
     raw = str(payment.get("network") or "").strip()
     if raw:
         return raw.lower().replace("pi ", "").replace(" ", "_")
-    return "mainnet"
+    return network_name()

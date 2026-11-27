@@ -40,7 +40,9 @@ export default function UserProfile() {
             }
           }
         }
-      } catch {}
+      } catch {
+        // Repli sur l’avatar local lorsque le profil distant est indisponible.
+      }
       const savedAvatar = localStorage.getItem('atlasphere_avatar');
       if (savedAvatar) setAvatarUrl(savedAvatar);
     };
@@ -55,7 +57,9 @@ export default function UserProfile() {
           const stats = await res.json();
           setRealStats(stats);
         }
-      } catch {}
+      } catch {
+        // Les statistiques sont facultatives sur la page de profil.
+      }
     };
     loadStats();
   }, []);

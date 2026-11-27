@@ -216,12 +216,13 @@ export async function initPiSdk(): Promise<void> {
 
   if (!_piInitPromise) {
     // Atlasphere Testnet build: keep Pi SDK sandbox enabled.
+    const sandbox = import.meta.env.VITE_PI_SANDBOX !== 'false';
     _piInitPromise = window.Pi.init({
       version: '2.0',
-      sandbox: true
+      sandbox
     }).then(() => {
       piSdkInitialized = true;
-      console.log('[Atlasphere] Pi SDK initialized', { sandbox: true });
+      console.log('[Atlasphere] Pi SDK initialized', { sandbox });
     });
   }
 

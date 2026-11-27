@@ -36,6 +36,11 @@ from app.backend.services.pi_platform import PiPlatformError, PiPlatformService
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/pi-pay", tags=["pi-pay"])
+compatibility_router = APIRouter(prefix="/api/payments", tags=["pi-pay-compatibility"])
+# The backend auto-discovery contract loads module-level `router` and
+# `admin_router` objects. Keep this alias so the compatibility endpoints are
+# mounted without changing the protected application bootstrap.
+admin_router = compatibility_router
 
 # Number of distinct Pioneers Pi Network requires before reviewing the app.
 REQUIRED_TESTERS = 5
@@ -76,6 +81,8 @@ class PaymentResult(BaseModel):
 class ConfigResponse(BaseModel):
     server_ready: bool
     wallet_address: str
+    network: str
+    sandbox: bool
     allowed_purposes: Dict[str, float]
     min_amount: float
     test_amounts: List[float]
@@ -267,6 +274,8 @@ async def get_payment_config():
     return ConfigResponse(
         server_ready=ready,
         wallet_address=pi_platform.ATLASPHERE_WALLET_ADDRESS,
+        network=pi_platform.network_name(),
+        sandbox=pi_platform.PI_SANDBOX_MODE,
         allowed_purposes=pi_platform.ALLOWED_PURPOSES,
         min_amount=pi_platform.MIN_AMOUNT,
         test_amounts=[0.1, 0.5, 1.0],
@@ -280,6 +289,7 @@ async def get_payment_config():
 
 
 @router.post("/approve", response_model=PaymentResult)
+@compatibility_router.post("/approve", response_model=PaymentResult)
 async def approve_payment(
     data: PaymentIdRequest,
     current_user: Optional[UserResponse] = Depends(get_optional_user),
@@ -312,6 +322,7 @@ async def approve_payment(
 
 
 @router.post("/complete", response_model=PaymentResult)
+@compatibility_router.post("/complete", response_model=PaymentResult)
 async def complete_payment(
     data: CompletePaymentRequest,
     current_user: Optional[UserResponse] = Depends(get_optional_user),
