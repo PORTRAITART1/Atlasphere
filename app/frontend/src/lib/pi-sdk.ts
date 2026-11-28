@@ -275,21 +275,15 @@ async function onIncompletePaymentFound(payment: APIPayment) {
       console.log('[Atlasphere] Completing incomplete payment:', payment.identifier);
 
       const piAccessToken = localStorage.getItem('atlasphere_pi_token') || '';
-      const base = getAPIBaseURL();
-      const completeResponse = await fetch(`${base}/api/v1/pi-pay/complete`, {
+      await client.apiCall.invoke({
+        url: '/api/payments/complete',
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        data: {
           payment_id: payment.identifier,
           txid: payment.transaction.txid,
           pi_access_token: piAccessToken,
-        }),
+        },
       });
-
-      if (!completeResponse.ok) {
-        const errText = await completeResponse.text();
-        throw new Error(`Finalisation échouée: ${completeResponse.status} ${errText}`);
-      }
 
       console.log('[Atlasphere] Incomplete payment completed successfully:', payment.identifier);
     }
@@ -519,7 +513,7 @@ export async function createPiPayment(
         onReadyForServerCompletion: async (paymentId: string, txid: string) => {
           try {
             await client.apiCall.invoke({
-              url: '/api/v1/pi-pay/complete',
+              url: '/api/payments/complete',
               method: 'POST',
               data: {
                 payment_id: paymentId,
