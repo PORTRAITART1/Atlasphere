@@ -262,7 +262,7 @@ async function onIncompletePaymentFound(payment: APIPayment) {
 
       const piAccessToken = localStorage.getItem('atlasphere_pi_token') || '';
       await client.apiCall.invoke({
-        url: '/api/payments/approve',
+        url: '/api/v1/pi-pay/approve',
         method: 'POST',
         data: {
           payment_id: payment.identifier,
@@ -276,7 +276,7 @@ async function onIncompletePaymentFound(payment: APIPayment) {
 
       const piAccessToken = localStorage.getItem('atlasphere_pi_token') || '';
       await client.apiCall.invoke({
-        url: '/api/payments/complete',
+        url: '/api/v1/pi-pay/complete',
         method: 'POST',
         data: {
           payment_id: payment.identifier,
@@ -491,7 +491,7 @@ export async function createPiPayment(
         onReadyForServerApproval: async (paymentId: string) => {
           try {
             await client.apiCall.invoke({
-              url: '/api/payments/approve',
+              url: '/api/v1/pi-pay/approve',
               method: 'POST',
               data: {
                 payment_id: paymentId,
@@ -513,7 +513,7 @@ export async function createPiPayment(
         onReadyForServerCompletion: async (paymentId: string, txid: string) => {
           try {
             await client.apiCall.invoke({
-              url: '/api/payments/complete',
+              url: '/api/v1/pi-pay/complete',
               method: 'POST',
               data: {
                 payment_id: paymentId,
