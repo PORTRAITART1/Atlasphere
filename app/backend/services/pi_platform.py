@@ -23,9 +23,9 @@ logger = logging.getLogger(__name__)
 PI_NETWORK_MODE = os.getenv("PI_NETWORK_MODE", "testnet").strip().lower()
 PI_SANDBOX_MODE = os.getenv("PI_SANDBOX_MODE", "true").strip().lower() == "true"
 IS_TESTNET = PI_SANDBOX_MODE or PI_NETWORK_MODE in {"sandbox", "testnet"}
-PI_API_BASE = os.getenv("PI_API_BASE_URL", "").strip() or (
-    "https://api.testnet.minepi.com" if IS_TESTNET else "https://api.minepi.com"
-)
+# Pi Platform API uses one server endpoint for payment/auth operations; the
+# payment itself carries the Sandbox/Testnet context selected by Pi.init().
+PI_API_BASE = "https://api.minepi.com"
 ATLASPHERE_WALLET_ADDRESS = os.getenv("PI_APP_WALLET_ADDRESS", "").strip()
 # The Pi wallet cancels a payment when the server approval takes too long
 # (~10 seconds), so every Pi Platform call must fail fast rather than hang.

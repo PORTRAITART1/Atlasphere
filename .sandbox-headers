@@ -1,0 +1,15 @@
+HTTP/2 200 
+content-type: text/html
+content-length: 1542
+server: AmazonS3
+last-modified: Fri, 27 Nov 2026 13:56:28 GMT
+x-amz-version-id: null
+date: Sun, 29 Nov 2026 02:06:57 GMT
+cache-control: max-age=60
+etag: "2264121683d3223104496e458c590415"
+x-cache: Error from cloudfront
+via: 1.1 7da7e7a550b2f0d6fe6ba9650d7fe382.cloudfront.net (CloudFront)
+x-amz-cf-pop: LAX54-P13
+x-amz-cf-id: jhljuDEHlbKg-xV7LoPemnhTIoy8lOA0lE7pvNuNPU2QqYKFb6Z9Ow==
+age: 10
+
