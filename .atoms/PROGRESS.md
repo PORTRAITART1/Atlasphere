@@ -97,6 +97,7 @@ Predictions, EcoSensors, EcoNFT, QuadraticVoting, ClimateDashboard, CarbonCredit
 - [done] Pseudo officiel uniformisé dans le livrable : `portraitart`
 
 ## Progress Log
+- 2026-12-01 Alex : capture réelle analysée — `/api/v1/pi-pay/approve` atteint correctement Atlasphere, mais Pi Platform renvoie un 502 Cloudflare amont. Approbation renforcée par une unique relance courte sur erreurs réseau ou HTTP 502/503/504, avec budget maximal compatible avec la fenêtre du wallet ; py_compile, lint et build validés.
 - 2026-12-01 Alex : diagnostics d’échec paiement rendus persistants — panneau rouge lisible et défilable avec copie, phase, heure UTC, Payment ID, endpoint, statut HTTP, réponse backend, txid et indicateurs de transaction disponibles ; callbacks Testnet conservés sur `/api/v1/pi-pay/*`, py_compile, lint et build validés, artefacts statiques resynchronisés.
 - 2026-11-29 Alex : cause racine Pi Platform corrigée — `api.testnet.minepi.com` est l’API Horizon et retourne 404 sur `/v2/payments`, alors que la documentation Pi impose `https://api.minepi.com/v2/payments/*` même avec `Pi.init({sandbox:true})`. Authentification, approbation et complétion backend basculées sur `api.minepi.com`; cycle simulé, py_compile, lint et build validés.
 - 2026-11-29 Alex : ancien bundle `index-CrZOexYW.js` définitivement absent des artefacts locaux ; build frontend resynchronisé vers les fichiers statiques backend, les deux pointant désormais vers `index-1Rjo7-pQ.js`, sans référence obsolète restante.

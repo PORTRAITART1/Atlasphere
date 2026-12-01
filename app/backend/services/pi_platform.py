@@ -12,6 +12,7 @@ Security model required by the Pi Developer review:
   * The ``PI_API_KEY`` never leaves the backend.
 """
 
+import asyncio
 import logging
 import os
 from typing import Any, Dict, Optional
@@ -123,14 +124,43 @@ class PiPlatformService:
     async def approve_payment(self, payment_id: str) -> Dict[str, Any]:
         """Server-side approval (step 2 of the Pi U2A payment flow)."""
         self._require_key()
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            response = await client.post(
-                f"{PI_API_BASE}/v2/payments/{payment_id}/approve",
-                headers=self._headers,
-            )
-        if response.status_code not in (200, 201):
+        url = f"{PI_API_BASE}/v2/payments/{payment_id}/approve"
+        response: Optional[httpx.Response] = None
+
+        # Cloudflare can occasionally return a transient gateway error before
+        # the request reaches Pi Platform. Retry once, while keeping the whole
+        # approval handshake inside the Pi Wallet's short approval window.
+        for attempt in range(2):
+            try:
+                async with httpx.AsyncClient(timeout=min(self.timeout, 2.5)) as client:
+                    response = await client.post(url, headers=self._headers)
+            except httpx.RequestError as exc:
+                logger.warning(
+                    "Pi Platform approve transport failure (attempt %s/2): %s",
+                    attempt + 1,
+                    exc,
+                )
+                if attempt == 0:
+                    await asyncio.sleep(0.15)
+                    continue
+                raise PiPlatformError(
+                    502,
+                    f"Pi Platform approve transport failed after 2 attempts: "
+                    f"{exc.__class__.__name__}: {exc}",
+                ) from exc
+
+            if response.status_code in (200, 201):
+                return response.json() if response.content else {}
+            if response.status_code in (502, 503, 504) and attempt == 0:
+                logger.warning(
+                    "Pi Platform approve gateway failure (attempt 1/2, HTTP %s)",
+                    response.status_code,
+                )
+                await asyncio.sleep(0.15)
+                continue
             raise self._fail("approve", response)
-        return response.json() if response.content else {}
+
+        raise PiPlatformError(502, "Pi Platform approve failed without a response.")
 
     async def complete_payment(self, payment_id: str, txid: str) -> Dict[str, Any]:
         """Server-side completion (step 4 of the Pi U2A payment flow)."""
