@@ -136,9 +136,10 @@ class PiPlatformService:
                     response = await client.post(url, headers=self._headers)
             except httpx.RequestError as exc:
                 logger.warning(
-                    "Pi Platform approve transport failure (attempt %s/2): %s",
+                    "Pi approval attempt payment_id=%s attempt=%s/2 upstream_status=unavailable transport_error=%s",
+                    payment_id,
                     attempt + 1,
-                    exc,
+                    exc.__class__.__name__,
                 )
                 if attempt == 0:
                     await asyncio.sleep(0.15)
@@ -149,13 +150,15 @@ class PiPlatformService:
                     f"{exc.__class__.__name__}: {exc}",
                 ) from exc
 
+            logger.info(
+                "Pi approval attempt payment_id=%s attempt=%s/2 upstream_status=%s",
+                payment_id,
+                attempt + 1,
+                response.status_code,
+            )
             if response.status_code in (200, 201):
                 return response.json() if response.content else {}
             if response.status_code in (502, 503, 504) and attempt == 0:
-                logger.warning(
-                    "Pi Platform approve gateway failure (attempt 1/2, HTTP %s)",
-                    response.status_code,
-                )
                 await asyncio.sleep(0.15)
                 continue
             raise self._fail("approve", response)
