@@ -196,7 +196,21 @@ export default function PaymentTest() {
               {message && (
                 <p className="text-emerald-300 text-sm font-medium">{message}</p>
               )}
-              {error && <p className="text-red-300 text-sm font-medium">{error}</p>}
+              {error && (
+                <div role="alert" className="rounded-xl border border-red-500/70 bg-red-950/60 p-4 text-red-200">
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <strong className="text-sm">Erreur de paiement enregistrée</strong>
+                    <button
+                      type="button"
+                      onClick={() => void navigator.clipboard?.writeText(error)}
+                      className="rounded-md border border-red-400/40 px-2 py-1 text-xs text-red-100 hover:bg-red-900/60"
+                    >
+                      Copier
+                    </button>
+                  </div>
+                  <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">{error}</pre>
+                </div>
+              )}
             </>
           )}
         </section>
