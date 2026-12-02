@@ -296,10 +296,12 @@ async def approve_payment(
     db: AsyncSession = Depends(get_db),
 ):
     """Step 2 of the Pi U2A flow: server-side approval."""
-    service = PiPlatformService()
     ledger = PiPaymentLedger(db)
 
     try:
+        # Initialize service INSIDE the try block to catch configuration errors
+        service = PiPlatformService()
+
         # FASTEST POSSIBLE HANDSHAKE: call Pi Network approval directly.
         # All security checks (identity, amount, project, ledger) happen in /complete.
         await service.approve_payment(data.payment_id)
@@ -313,12 +315,17 @@ async def approve_payment(
     except PiPlatformError as exc:
         await ledger.record_error(data.payment_id, exc.detail)
         raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    except ValueError as exc:
+        # Catch configuration errors (like missing PI_API_KEY) gracefully
+        logger.error("Pi configuration error during approval: %s", exc)
+        await ledger.record_error(data.payment_id, f"Configuration error: {exc}")
+        raise HTTPException(status_code=503, detail=f"Pi service unavailable: {exc}")
     except HTTPException:
         raise
     except Exception as exc:  # pragma: no cover - defensive
         logger.error("Pi payment approval failed: %s", exc, exc_info=True)
         await ledger.record_error(data.payment_id, str(exc))
-        raise HTTPException(status_code=500, detail="Payment approval failed.")
+        raise HTTPException(status_code=500, detail=f"Payment approval failed: {str(exc)}")
 
 
 @router.post("/complete", response_model=PaymentResult)

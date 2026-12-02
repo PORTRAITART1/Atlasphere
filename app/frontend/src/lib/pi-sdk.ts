@@ -446,34 +446,6 @@ export async function authenticate(): Promise<PiUser> {
 }
 
 // Create a Pi payment (U2A - User to App) with backend integration
-function formatPaymentDiagnostic(
-  phase: string,
-  error: unknown,
-  context: Record<string, unknown> = {},
-): string {
-  const candidate = error as {
-    message?: string;
-    status?: number;
-    response?: { status?: number; data?: unknown };
-    data?: unknown;
-    cause?: unknown;
-  };
-  const details = candidate?.response?.data ?? candidate?.data ?? candidate?.cause;
-  const detailText = typeof details === 'string'
-    ? details
-    : details !== undefined
-      ? JSON.stringify(details, null, 2)
-      : '';
-  return [
-    `Étape: ${phase}`,
-    `Heure UTC: ${new Date().toISOString()}`,
-    ...Object.entries(context).map(([key, value]) => `${key}: ${String(value ?? 'inconnu')}`),
-    `Statut HTTP: ${candidate?.response?.status ?? candidate?.status ?? 'inconnu'}`,
-    `Erreur: ${candidate?.message || String(error)}`,
-    detailText ? `Réponse backend:\n${detailText}` : '',
-  ].filter(Boolean).join('\n');
-}
-
 export async function createPiPayment(
   amount: number,
   memo: string,
@@ -529,13 +501,8 @@ export async function createPiPayment(
 
             console.log('[Atlasphere] Payment approved by server:', paymentId);
           } catch (err) {
-            const diagnostic = formatPaymentDiagnostic('Approbation serveur', err, {
-              'Payment ID': paymentId,
-              Endpoint: '/api/v1/pi-pay/approve',
-              Réseau: 'Pi Sandbox / Testnet',
-            });
-            console.error('[Atlasphere] Server approval failed:', diagnostic, err);
-            const error = new Error(diagnostic);
+            console.error('[Atlasphere] Server approval failed:', err);
+            const error = err instanceof Error ? err : new Error(String(err));
             rejectLifecycle(error);
             throw error;
           }
@@ -559,14 +526,8 @@ export async function createPiPayment(
             if (onComplete) await onComplete(paymentId, txid);
             resolveLifecycle(true);
           } catch (err) {
-            const diagnostic = formatPaymentDiagnostic('Complétion serveur', err, {
-              'Payment ID': paymentId,
-              'Transaction ID': txid,
-              Endpoint: '/api/v1/pi-pay/complete',
-              Réseau: 'Pi Sandbox / Testnet',
-            });
-            console.error('[Atlasphere] Server completion failed:', diagnostic, err);
-            const error = new Error(diagnostic);
+            console.error('[Atlasphere] Server completion failed:', err);
+            const error = err instanceof Error ? err : new Error(String(err));
             rejectLifecycle(error);
             throw error;
           }
@@ -584,24 +545,12 @@ export async function createPiPayment(
           }).catch((error) => {
             console.warn('[Atlasphere] Could not record payment cancellation:', error);
           });
-          rejectLifecycle(new Error(formatPaymentDiagnostic('Annulation ou expiration Pi Wallet', 'Le paiement a été annulé ou a expiré avant sa complétion.', {
-            'Payment ID': paymentId,
-            Endpoint: '/api/v1/pi-pay/cancel',
-            Réseau: 'Pi Sandbox / Testnet',
-          })));
+          rejectLifecycle(new Error('Paiement annulé dans Pi Wallet.'));
         },
 
-        onError: (error: Error, payment?: APIPayment) => {
-          const diagnostic = formatPaymentDiagnostic('Erreur SDK Pi Wallet', error, {
-            'Payment ID': payment?.identifier || 'non fourni par le SDK',
-            'Developer approved': payment?.status?.developer_approved ?? 'inconnu',
-            'Transaction verified': payment?.status?.transaction_verified ?? 'inconnu',
-            'Developer completed': payment?.status?.developer_completed ?? 'inconnu',
-            'Cancelled': payment?.status?.cancelled ?? 'inconnu',
-            Réseau: 'Pi Sandbox / Testnet',
-          });
-          console.error('[Atlasphere] Payment error:', diagnostic, error, payment);
-          rejectLifecycle(new Error(diagnostic));
+        onError: (error: Error) => {
+          console.error('[Atlasphere] Payment error:', error);
+          rejectLifecycle(error);
         }
       }
     );
