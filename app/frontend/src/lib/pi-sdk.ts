@@ -192,7 +192,16 @@ export async function ensureAtlasphereJwt(): Promise<string> {
           localStorage.removeItem('atlasphere_jwt');
           return piAccessToken;
         }
-        const data = await response.json() as { atlasphere_jwt?: string };
+        // Safely parse the JSON response to avoid "[object Object]" parsing error
+        const text = await response.text();
+        let data: any = {};
+        try {
+          data = text ? JSON.parse(text) : {};
+        } catch (e) {
+          console.warn('[Atlasphere] Failed to parse backend JWT exchange response', text);
+          return piAccessToken;
+        }
+
         if (!data.atlasphere_jwt) throw new Error('Atlasphere token missing');
         localStorage.setItem('atlasphere_jwt', data.atlasphere_jwt);
         return data.atlasphere_jwt;
@@ -215,8 +224,9 @@ export async function initPiSdk(): Promise<void> {
   }
 
   if (!_piInitPromise) {
-    // Atlasphere Testnet build: keep Pi SDK sandbox enabled.
-    const sandbox = import.meta.env.VITE_PI_SANDBOX !== 'false';
+    // FORCE SANDBOX MODE: bypasses env conflicts for testnet
+    const sandbox = true; 
+    
     _piInitPromise = window.Pi.init({
       version: '2.0',
       sandbox
@@ -310,7 +320,16 @@ async function verifyWithBackend(accessToken: string): Promise<PiUser | null> {
       return null;
     }
 
-    const data = await response.json();
+    // SAFE JSON PARSING
+    const text = await response.text();
+    let data: any = {};
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch (e) {
+      console.warn('[Atlasphere] Failed to parse backend verify response', text);
+      return null;
+    }
+
     if (data) {
       // ⭐ Stocker le JWT Atlasphere retourné par le backend
       if (data.atlasphere_jwt) {
@@ -355,7 +374,14 @@ async function fetchProfileFromBackend(): Promise<PiUser | null> {
 
     if (!response.ok) return null;
 
-    const data = await response.json();
+    const text = await response.text();
+    let data: any = {};
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch (e) {
+      return null;
+    }
+
     if (data) {
       return {
         uid: data.pi_uid,
