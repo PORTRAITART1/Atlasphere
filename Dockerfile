@@ -32,4 +32,4 @@ COPY --from=frontend-builder /build/app/frontend/dist/. ./app/backend/static/
 
 EXPOSE 8000
 WORKDIR /app/app/backend
-CMD ["sh", "-c", "rm -f ./atlasphere_render.db && python3 -m uvicorn app.backend.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "rm -f ./atlasphere_render.db && python3 -m uvicorn app.backend.main:app --host 0.0.0.0 --port ${PORT:-8000} --timeout-keep-alive 65"]
